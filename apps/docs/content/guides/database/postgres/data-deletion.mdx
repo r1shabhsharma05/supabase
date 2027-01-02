@@ -133,19 +133,29 @@ drop column if exists legacy_field;
 Since the lock is brief (metadata-only), this is generally safe. But on a table with many concurrent transactions, even a brief `ACCESS EXCLUSIVE` lock can queue behind long-running queries. Use a lock timeout to avoid waiting indefinitely:
 
 ```sql
+begin;
 set local lock_timeout = '5s';
 alter table users drop column if exists legacy_field;
+commit;
 ```
 
 If the statement times out, retry during a quieter period.
 
 ### Dropping indexes
 
-Dropping a regular index takes an `ACCESS EXCLUSIVE` lock on the index but **not** on the table, so reads and writes to the table continue uninterrupted:
+Dropping a regular index takes an `ACCESS EXCLUSIVE` lock on the table, which blocks reads and writes until the drop completes. On a busy table, the drop can also queue behind long-running transactions and block every query behind it:
 
 ```sql
 drop index if exists idx_users_legacy_field;
 ```
+
+To avoid locking out reads and writes, drop the index concurrently instead:
+
+```sql
+drop index concurrently if exists idx_users_legacy_field;
+```
+
+`drop index concurrently` has a few limits: it can't run inside a transaction block, it drops one index at a time, it doesn't support `cascade`, and it can't drop an index that backs a primary key or unique constraint.
 
 <Admonition type="note">
 
